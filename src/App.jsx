@@ -1,123 +1,172 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import FolderList from "./components/FolderList";
+import NotesList from "./components/NotesList";
+import NoteEditor from "./components/NoteEditor";
 
-const sampleFolders = [
-  { id: 1, name: "All iCloud", count: 1531 },
-  { id: 2, name: "Notes", count: 63 },
-  { id: 3, name: "Personal", count: 39 },
-  { id: 4, name: "Work", count: 120 },
-];
+const STORAGE_KEY = "notes-app-data";
+const DEFAULT_FOLDER = { id: 1, name: "Default" };
 
-const sampleNotes = [
-  { id: 1, title: "How to reset Vision Pro settings", snippet: "In this tutorial, we will show...", date: "Today" },
-  { id: 2, title: "As the name suggests", snippet: "This includes res...", date: "Yesterday" },
-  { id: 3, title: "How to delete apps", snippet: "In this tutorial, we will s...", date: "Yesterday" },
-];
+function readStoredData() {
+  try {
+    const s = localStorage.getItem(STORAGE_KEY);
+    if (!s) return null;
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}
 
 export default function NotesApp() {
-  const [selectedFolder, setSelectedFolder] = useState(null);
-  const [selectedNote, setSelectedNote] = useState(null);
+  const stored = readStoredData();
+  const [folders, setFolders] = useState(stored?.folders?.length ? stored.folders : [DEFAULT_FOLDER]);
+  const [notes, setNotes] = useState(stored?.notes || []);
+  const [selectedFolderId, setSelectedFolderId] = useState(stored?.folders?.[0]?.id ?? DEFAULT_FOLDER.id);
+  const [selectedNoteId, setSelectedNoteId] = useState(null);
+
+  // "folders" | "notes" | "note"
+  const [mobileView, setMobileView] = useState("folders");
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ folders, notes }));
+  }, [folders, notes]);
+
+  const notesInFolder = useMemo(() => notes.filter((n) => n.folderId === selectedFolderId), [notes, selectedFolderId]);
+  const selectedNote = useMemo(() => notes.find((n) => n.id === selectedNoteId) || null, [notes, selectedNoteId]);
+
+  // CRUD
+  const addFolder = (name = "New Folder") => {
+    const f = { id: Date.now(), name };
+    setFolders((prev) => [...prev, f]);
+    setSelectedFolderId(f.id);
+    setSelectedNoteId(null);
+    setMobileView("notes");
+  };
+
+  const addNote = (folderId = selectedFolderId) => {
+    if (!folderId) return;
+    const newNote = { id: Date.now(), folderId, title: "New Note", snippet: "", date: new Date().toLocaleString() };
+    setNotes((prev) => [newNote, ...prev]);
+    setSelectedNoteId(newNote.id);
+    setMobileView("note");
+  };
+
+  const updateNoteField = (id, field, value) => {
+    setNotes((prev) =>
+      prev.map((n) =>
+        n.id === id ? { ...n, [field]: value, date: new Date().toLocaleString() } : n
+      )
+    );
+  };
+
+  const deleteNote = (id) => {
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+    if (selectedNoteId === id) {
+      setSelectedNoteId(null);
+      setMobileView("notes");
+    }
+  };
 
   return (
     <div className="flex h-screen bg-neutral-900 text-white">
-      {/* Desktop Layout */}
+      {/* Desktop layout */}
       <div className="hidden md:flex w-full">
-        {/* Sidebar: Folders */}
-        <div className="flex flex-col w-1/5 border-r border-neutral-700 p-2 overflow-y-auto">
-          <h2 className="text-lg font-bold mb-2">Folders</h2>
-          {sampleFolders.map((folder) => (
-            <div
-              key={folder.id}
-              className={`p-2 rounded cursor-pointer hover:bg-neutral-700 ${
-                selectedFolder?.id === folder.id ? "bg-neutral-700" : ""
-              }`}
-              onClick={() => setSelectedFolder(folder)}
-            >
-              {folder.name} <span className="text-gray-400">({folder.count})</span>
-            </div>
-          ))}
-          <button className="mt-4 text-blue-400 hover:underline">+ New Folder</button>
-        </div>
-
-        {/* Notes List */}
-        <div className="w-1/4 border-r border-neutral-700 p-2 overflow-y-auto">
-          <h2 className="text-lg font-bold mb-2">Notes</h2>
-          {sampleNotes.map((note) => (
-            <div
-              key={note.id}
-              className={`p-2 rounded cursor-pointer hover:bg-neutral-700 ${
-                selectedNote?.id === note.id ? "bg-neutral-700" : ""
-              }`}
-              onClick={() => setSelectedNote(note)}
-            >
-              <div className="font-semibold truncate">{note.title}</div>
-              <div className="text-sm text-gray-400 truncate">{note.snippet}</div>
-              <div className="text-xs text-gray-500">{note.date}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Note Content */}
-        <div className="flex-1 p-4 overflow-y-auto">
-          {selectedNote ? (
-            <>
-              <h1 className="text-2xl font-bold mb-2">{selectedNote.title}</h1>
-              <p className="text-gray-300">{selectedNote.snippet}</p>
-            </>
-          ) : (
-            <div className="text-gray-500">Select a note to view</div>
-          )}
-        </div>
+        <FolderList
+          folders={folders}
+          notes={notes}
+          selectedFolderId={selectedFolderId}
+          setSelectedFolderId={(id) => {
+            setSelectedFolderId(id);
+            setSelectedNoteId(null);
+          }}
+          setSelectedNoteId={setSelectedNoteId}
+          addFolder={addFolder}
+        />
+        <NotesList
+          notesInFolder={notesInFolder}
+          selectedNoteId={selectedNoteId}
+          setSelectedNoteId={setSelectedNoteId}
+          selectedFolderId={selectedFolderId}
+          addNote={addNote}
+        />
+        <NoteEditor
+          note={selectedNote}
+          updateNoteField={updateNoteField}
+          deleteNote={deleteNote}
+        />
       </div>
 
-      {/* Mobile Layout */}
-      <div className="md:hidden w-full p-4">
-        {!selectedFolder ? (
-          <>
-            <h2 className="text-lg font-bold mb-2">Folders</h2>
-            {sampleFolders.map((folder) => (
+      {/* Mobile layout */}
+      <div className="flex md:hidden w-full">
+        {mobileView === "folders" && (
+          <div className="w-full p-2">
+            <div className="flex justify-between items-center mb-2">
+              <h2 className="text-lg font-bold">Folders</h2>
+              <button className="text-blue-400 hover:underline" onClick={() => addFolder()}>
+                + Folder
+              </button>
+            </div>
+            {folders.map((folder) => (
               <div
                 key={folder.id}
-                className="p-2 rounded cursor-pointer hover:bg-neutral-700"
-                onClick={() => setSelectedFolder(folder)}
+                className="p-2 rounded cursor-pointer hover:bg-neutral-700 flex justify-between items-center"
+                onClick={() => {
+                  setSelectedFolderId(folder.id);
+                  setMobileView("notes");
+                }}
               >
-                {folder.name} ({folder.count})
+                <div>
+                  <div className="font-medium">{folder.name}</div>
+                  <div className="text-xs text-gray-400">
+                    {notes.filter((n) => n.folderId === folder.id).length} notes
+                  </div>
+                </div>
               </div>
             ))}
-            <div className="text-xs text-gray-400 mt-2">📁 Viewing: Folders</div>
-          </>
-        ) : !selectedNote ? (
-          <>
-            <button
-              className="text-blue-400 mb-2"
-              onClick={() => setSelectedFolder(null)}
-            >
-              ← Back to Folders
-            </button>
-            <h2 className="text-lg font-bold mb-2">Notes</h2>
-            {sampleNotes.map((note) => (
+          </div>
+        )}
+
+        {mobileView === "notes" && (
+          <div className="w-full p-2">
+            <div className="flex justify-between items-center mb-2">
+              <button className="text-gray-400" onClick={() => setMobileView("folders")}>
+                ← Back
+              </button>
+              <h2 className="text-lg font-bold">Notes</h2>
+              <button className="text-blue-400 hover:underline" onClick={() => addNote()}>
+                + Note
+              </button>
+            </div>
+            {notesInFolder.map((note) => (
               <div
                 key={note.id}
                 className="p-2 rounded cursor-pointer hover:bg-neutral-700"
-                onClick={() => setSelectedNote(note)}
+                onClick={() => {
+                  setSelectedNoteId(note.id);
+                  setMobileView("note");
+                }}
               >
-                <div className="font-semibold truncate">{note.title}</div>
+                <div className="font-semibold truncate">{note.title || "Untitled"}</div>
                 <div className="text-sm text-gray-400 truncate">{note.snippet}</div>
               </div>
             ))}
-            <div className="text-xs text-gray-400 mt-2">📝 Viewing: Notes</div>
-          </>
-        ) : (
-          <>
-            <button
-              className="text-blue-400 mb-2"
-              onClick={() => setSelectedNote(null)}
-            >
-              ← Back to Notes
-            </button>
-            <h1 className="text-2xl font-bold mb-2">{selectedNote.title}</h1>
-            <p className="text-gray-300">{selectedNote.snippet}</p>
-            <div className="text-xs text-gray-400 mt-2">📄 Viewing: Note</div>
-          </>
+          </div>
+        )}
+
+        {mobileView === "note" && (
+          <div className="w-full p-2">
+            <div className="flex justify-between items-center mb-2">
+              <button className="text-gray-400" onClick={() => setMobileView("notes")}>
+                ← Back
+              </button>
+              <h2 className="text-lg font-bold">Note</h2>
+              <div />
+            </div>
+            <NoteEditor
+              note={selectedNote}
+              updateNoteField={updateNoteField}
+              deleteNote={deleteNote}
+            />
+          </div>
         )}
       </div>
     </div>
